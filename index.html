@@ -88,6 +88,11 @@ body { font-family: 'Hiragino Sans', sans-serif; background: #f5f5f5; color: #33
 .day-status.hol  { color: #e53e3e; }
 .day-status.open { color: #06c755; }
 .day-status.meet { color: #5b6ee1; }
+.day-status.two  { color: #b45309; }
+.cal-cell.dtwo-edit { cursor: pointer; }
+.two-person-export { margin: 0 12px 16px; padding: 14px 16px; background: white; border-radius: 12px; font-size: 12px; color: #555; line-height: 1.8; box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
+.two-person-export select, .two-person-export button { font-size: 13px; padding: 6px 10px; border-radius: 8px; border: 1px solid #ccc; background: white; }
+.two-person-export .tp-line { margin-top: 8px; padding: 8px 10px; background: #fff7ed; border-radius: 8px; font-family: monospace; word-break: break-all; color: #333; }
 .days-mode { display: flex; gap: 8px; margin: 0 12px 10px; }
 /* 申請カテゴリ内のサブタブ（申請 / 修正）。UI統合(SHIFT-019)で追加。 */
 .subtabs { display: none; gap: 8px; margin: 0 12px 10px; }
@@ -430,7 +435,9 @@ button,input,select { font-family:inherit; font-weight:700; }
     <div class="days-mode" id="days-mode">
       <button class="dmode-btn active" id="dmode-normal" onclick="setDaysMode('normal')">休業 / 営業</button>
       <button class="dmode-btn" id="dmode-meeting" onclick="setDaysMode('meeting')">🧑‍🤝‍🧑 ミーティング</button>
+      <button class="dmode-btn" id="dmode-twoperson" onclick="setDaysMode('twoPerson')">👥 2人営業</button>
     </div>
+    <div id="days-twoperson-note" style="display:none;margin:0 12px 10px;font-size:12px;color:#888">「2人営業」は店舗「刻」を選んだときだけ使えます。</div>
     <div class="cal-wrap">
       <div id="days-status" role="status" aria-live="polite" style="display:none;margin:0 0 10px;padding:9px 12px;border-radius:8px;background:#f4f6f8;color:#555;font-size:12px"></div>
       <div class="cal-header">
@@ -447,6 +454,7 @@ button,input,select { font-family:inherit; font-weight:700; }
         <span><span class="dot" style="background:#ffebee;border:1px solid #e53e3e"></span>臨時休業</span>
         <span><span class="dot" style="background:#e8faf0;border:1px solid #06c755"></span>臨時営業</span>
         <span><span class="dot" style="background:#eef2ff;border:1px solid #5b6ee1"></span>ミーティング</span>
+        <span><b style="color:#b45309;font-size:10px">2人</b> 刻の2人営業</span>
       </div>
     </div>
     <div id="days-help-normal" style="margin:0 12px 16px;padding:14px 16px;background:white;border-radius:12px;font-size:12px;color:#777;line-height:1.8;box-shadow:0 1px 4px rgba(0,0,0,0.08)">
@@ -459,6 +467,17 @@ button,input,select { font-family:inherit; font-weight:700; }
       🧑‍🤝‍🧑 <b>ミーティングモード</b>：日付をタップで、その日を<b style="color:#5b6ee1">ミーティング日</b>に設定／解除します。<br>
       店舗タブで<b>「全体」</b>を選ぶと全店まとめて設定できます。<br>
       設定するとGoogleカレンダーにも予定が入ります（LINE通知はしません）。
+    </div>
+    <div id="days-help-twoperson" style="display:none;margin:0 12px 16px;padding:14px 16px;background:white;border-radius:12px;font-size:12px;color:#777;line-height:1.8;box-shadow:0 1px 4px rgba(0,0,0,0.08)">
+      👥 <b>2人営業モード</b>（刻のみ）：日付をタップで、その日に<b style="color:#b45309">「2人」</b>の印を付けます。もう一度タップで外します。<br>
+      過ぎた日も、今日から40日前までは直せます。
+    </div>
+    <div id="days-twoperson-export" class="two-person-export" style="display:none">
+      <b>給与に渡す</b>（給与月＝前の月の21日〜その月の20日）<br>
+      給与月 <select id="tp-export-month"></select>
+      <button id="tp-export-run" onclick="runTwoPersonExport()">1行を作る</button>
+      <div id="tp-export-line" class="tp-line" style="display:none"></div>
+      <button id="tp-export-copy" style="display:none;margin-top:8px" onclick="copyTwoPersonExport()">コピー</button>
     </div>
   </div>
 
@@ -868,8 +887,8 @@ let pendingPart = null, modalStore = null, modalDate = null; // 昼/夜トグル
 let editMonth = new Date().getMonth()+1, editYear = new Date().getFullYear();
 let editShifts = [], editingShift = null, editMode = 'self', editInitial = null;
 let daysStore = null, daysMonth = new Date().getMonth()+1, daysYear = new Date().getFullYear();
-let daysFixedOff = [], daysHolidays = new Set(), daysOpens = new Set(), daysMeetings = new Set();
-let daysMode = 'normal';   // 'normal'（休業/営業）| 'meeting'（ミーティング日）
+let daysFixedOff = [], daysHolidays = new Set(), daysOpens = new Set(), daysMeetings = new Set(), daysTwoPerson = new Set();
+let daysMode = 'normal';   // 'normal'（休業/営業）| 'meeting'（ミーティング日）| 'twoPerson'（刻の2人営業）
 let daysReady = false, daysMutating = false, daysLoadGeneration = 0;
 let confirmStore = null, confirmMonth = new Date().getMonth()+1, confirmYear = new Date().getFullYear();
 let proxyAddTarget = null;   // SHIFT-017：統合モーダルの代理追加で選んだスタッフ（画面内のみ・保存しない）
@@ -2224,7 +2243,7 @@ function initDaysTab() {
       tabs.appendChild(btn);
     });
     daysStore = staffData.stores[0];
-    document.getElementById('days-prev').onclick = () => { daysMonth--; if(daysMonth<1){daysMonth=12;daysYear--;} loadDaysData(); };
+    document.getElementById('days-prev').onclick = () => { if (!canGoDaysPrev()) return; daysMonth--; if(daysMonth<1){daysMonth=12;daysYear--;} loadDaysData(); };
     document.getElementById('days-next').onclick = () => { daysMonth++; if(daysMonth>12){daysMonth=1;daysYear++;} loadDaysData(); };
   }
   applyDaysStoreMode();
@@ -2232,18 +2251,128 @@ function initDaysTab() {
 }
 
 // 「全体」タブはミーティング専用（休業/営業は店舗ごとの操作なので無効化）
+// 「2人営業」は刻だけ。他の店では押せず、説明を出す。
 function applyDaysStoreMode() {
   const isAll = daysStore && daysStore.id === 'ALL';
+  const twoOk = isTwoPersonStore(daysStore && daysStore.id);
   document.getElementById('dmode-normal').disabled = isAll;
-  setDaysMode(isAll ? 'meeting' : daysMode);
+  document.getElementById('dmode-twoperson').disabled = !twoOk;
+  document.getElementById('days-twoperson-note').style.display = twoOk ? 'none' : '';
+  let mode = daysMode;
+  if (mode === 'twoPerson' && !twoOk) mode = 'normal';
+  if (isAll) mode = 'meeting';
+  setDaysMode(mode);
 }
 
 function setDaysMode(mode) {
+  if (mode === 'twoPerson' && !isTwoPersonStore(daysStore && daysStore.id)) return;
   daysMode = mode;
   document.getElementById('dmode-normal').classList.toggle('active', mode==='normal');
   document.getElementById('dmode-meeting').classList.toggle('active', mode==='meeting');
+  document.getElementById('dmode-twoperson').classList.toggle('active', mode==='twoPerson');
   document.getElementById('days-help-normal').style.display  = mode==='normal' ? '' : 'none';
   document.getElementById('days-help-meeting').style.display = mode==='meeting' ? '' : 'none';
+  document.getElementById('days-help-twoperson').style.display = mode==='twoPerson' ? '' : 'none';
+  document.getElementById('days-twoperson-export').style.display = mode==='twoPerson' ? '' : 'none';
+  if (mode === 'twoPerson') initTwoPersonExport();
+  // 2人営業以外では、これまでどおり今月より前へは戻れない。過去の月を見ていたら今月へ戻す。
+  const today = new Date();
+  if (mode !== 'twoPerson' && (daysYear < today.getFullYear() || (daysYear === today.getFullYear() && daysMonth < today.getMonth()+1))) {
+    daysYear = today.getFullYear(); daysMonth = today.getMonth()+1;
+    if (daysStore) loadDaysData();
+    return;
+  }
+  if (daysStore) renderDaysCal();
+}
+
+// ── 刻の2人営業（給与の計算に使う印）─────────────────────
+// TWO_PERSON_START
+const TWO_PERSON_STORE_ID = 'S003';      // 刻
+const TWO_PERSON_BACK_DAYS = 40;         // 過ぎた日は今日から40日前まで直せる
+function isTwoPersonStore(storeId) { return storeId === TWO_PERSON_STORE_ID; }
+function tpPad2(n) { return String(n).padStart(2, '0'); }
+function tpIso(y, m, d) { return y + '-' + tpPad2(m) + '-' + tpPad2(d); }
+// 2人営業の印を付け外しできる日か（未来の日・今日・今日から backDays 日前まで）
+function isTwoPersonEditableDate(dt, today, backDays) {
+  const t = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const limit = new Date(t.getFullYear(), t.getMonth(), t.getDate() - (backDays == null ? TWO_PERSON_BACK_DAYS : backDays));
+  const d = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate());
+  return d >= limit;
+}
+// 給与月 y/m ＝ 前の月の21日〜その月の20日（暦の月とは違う）
+function payrollPeriod(y, m) {
+  const py = m === 1 ? y - 1 : y, pm = m === 1 ? 12 : m - 1;
+  return { from: tpIso(py, pm, 21), to: tpIso(y, m, 20), prev: { year: py, month: pm }, cur: { year: y, month: m } };
+}
+// 今日が入っている給与月（21日以降は翌月分）
+function payrollMonthOf(dt) {
+  let y = dt.getFullYear(), m = dt.getMonth() + 1;
+  if (dt.getDate() >= 21) { m++; if (m > 12) { m = 1; y++; } }
+  return { year: y, month: m };
+}
+// getDayStatus の 'M/D' 形式を、年を付けて 'YYYY-MM-DD' にする
+function twoPersonKeysToIso(year, keys) {
+  return (keys || []).map(function(k){ const p = String(k).split('/'); return tpIso(year, Number(p[0]), Number(p[1])); });
+}
+// 給与に渡す1行。isoDates は前の月・その月の2か月分でよい（範囲外は捨てる）
+function formatTwoPersonLine(y, m, isoDates) {
+  const per = payrollPeriod(y, m);
+  const list = Array.from(new Set(isoDates || [])).filter(function(d){ return /^\d{4}-\d{2}-\d{2}$/.test(d) && d >= per.from && d <= per.to; }).sort();
+  return '刻2人営業 ' + y + '/' + tpPad2(m) + '：' + (list.length ? list.join(',') : 'なし');
+}
+// TWO_PERSON_END
+
+function canGoDaysPrev() {
+  const today = new Date(); today.setHours(0,0,0,0);
+  const first = new Date(daysYear, daysMonth-1, 1);
+  if (daysMode === 'twoPerson') {
+    const limit = new Date(today.getFullYear(), today.getMonth(), today.getDate() - TWO_PERSON_BACK_DAYS);
+    return first > new Date(limit.getFullYear(), limit.getMonth(), 1);
+  }
+  return first > new Date(today.getFullYear(), today.getMonth(), 1);
+}
+
+function initTwoPersonExport() {
+  const sel = document.getElementById('tp-export-month');
+  if (sel.options.length) return;
+  const cur = payrollMonthOf(new Date());
+  for (let i = -3; i <= 1; i++) {
+    let y = cur.year, m = cur.month + i;
+    while (m < 1) { m += 12; y--; }
+    while (m > 12) { m -= 12; y++; }
+    const o = document.createElement('option'); o.value = y + '-' + m;
+    const per = payrollPeriod(y, m);
+    o.textContent = y + '/' + tpPad2(m) + '（' + per.from.slice(5).replace('-', '/') + '〜' + per.to.slice(5).replace('-', '/') + '）';
+    if (i === 0) o.selected = true;
+    sel.appendChild(o);
+  }
+}
+
+async function runTwoPersonExport() {
+  const [y, m] = document.getElementById('tp-export-month').value.split('-').map(Number);
+  const per = payrollPeriod(y, m);
+  const out = document.getElementById('tp-export-line'), copy = document.getElementById('tp-export-copy');
+  out.style.display = ''; out.textContent = '読み込み中…'; copy.style.display = 'none';
+  try {
+    const months = [per.prev, per.cur];
+    const res = await Promise.all(months.map(function(p){ return gasGet({ action:'getDayStatus', lineId, storeId:TWO_PERSON_STORE_ID, year:p.year, month:p.month }); }));
+    let dates = [];
+    res.forEach(function(data, i){
+      if (!data || !data.ok) throw new Error((data && data.error) || '営業設定を取得できませんでした');
+      if (!Array.isArray(data.twoPerson)) throw new Error('2人営業の情報が届きません（GASが古い可能性があります）');
+      dates = dates.concat(twoPersonKeysToIso(months[i].year, data.twoPerson));
+    });
+    out.textContent = formatTwoPersonLine(y, m, dates);
+    copy.style.display = '';
+  } catch(e) {
+    out.textContent = '作れませんでした: ' + e.message;
+  }
+}
+
+async function copyTwoPersonExport() {
+  const text = document.getElementById('tp-export-line').textContent;
+  try { await navigator.clipboard.writeText(text); alert('コピーしました。\n' + text); }
+  catch(e) { prompt('コピーできませんでした。下の文字を長押ししてコピーしてください。', text); }
 }
 
 function setDaysStatus(type, message) {
@@ -2269,6 +2398,7 @@ async function loadDaysData() {
     daysHolidays = new Set(data.holidays || []);
     daysOpens    = new Set(data.specialOpens || []);
     daysMeetings = new Set(data.meetings || []);
+    daysTwoPerson = new Set(data.twoPerson || []);
     daysReady = true;
     setDaysStatus('', '');
     renderDaysCal();
@@ -2289,7 +2419,7 @@ function renderDaysCal() {
   while (grid.children.length > 7) grid.removeChild(grid.lastChild);
   const first = new Date(daysYear, daysMonth-1, 1).getDay();
   const last  = new Date(daysYear, daysMonth, 0).getDate();
-  document.getElementById('days-prev').disabled = new Date(daysYear,daysMonth-1,1) <= new Date(today.getFullYear(),today.getMonth(),1);
+  document.getElementById('days-prev').disabled = !canGoDaysPrev();
   for (let i=0;i<first;i++) { const c=document.createElement('div'); c.className='cal-cell empty'; grid.appendChild(c); }
   for (let d=1;d<=last;d++) {
     const dt = new Date(daysYear,daysMonth-1,d); const key=`${daysMonth}/${d}`;
@@ -2314,8 +2444,12 @@ function renderDaysCal() {
     else if (isFix)  { label='定休'; lcls='off'; }
     if (label) { const b=document.createElement('div'); b.className='day-status '+lcls; b.textContent=label; c.appendChild(b); }
     if (isMeet) { const b=document.createElement('div'); b.className='day-status meet'; b.textContent='会議'; c.appendChild(b); }
-    if (!isPast && daysReady && !daysMutating) c.onclick=()=>tapDaysDate(d,key);
-    else if (!isPast) { c.style.cursor='not-allowed'; c.setAttribute('aria-disabled','true'); }
+    if (daysTwoPerson.has(key)) { const b=document.createElement('div'); b.className='day-status two'; b.textContent='2人'; c.appendChild(b); }
+    // 2人営業モードだけは、過ぎた日も TWO_PERSON_BACK_DAYS 日前まで押せる
+    const tapOk = daysMode === 'twoPerson' ? isTwoPersonEditableDate(dt, today) : !isPast;
+    if (daysMode === 'twoPerson' && isPast && tapOk) { c.className = c.className.replace(' oor', ''); c.classList.add('dtwo-edit'); }
+    if (tapOk && daysReady && !daysMutating) c.onclick=()=>tapDaysDate(d,key);
+    else if (tapOk) { c.style.cursor='not-allowed'; c.setAttribute('aria-disabled','true'); }
     grid.appendChild(c);
   }
 }
@@ -2324,6 +2458,39 @@ async function tapDaysDate(day, key) {
   if (!daysReady || daysMutating) return;
   const dt = new Date(daysYear, daysMonth-1, day); const dow = dt.getDay();
   const isMeet = daysMeetings.has(key);
+
+  // ── 2人営業モード（刻のみ）──
+  if (daysMode === 'twoPerson') {
+    if (!isTwoPersonStore(daysStore.id)) { alert('「2人営業」は店舗「刻」だけで使えます。'); return; }
+    if (!isTwoPersonEditableDate(dt, new Date())) { alert(`${TWO_PERSON_BACK_DAYS}日より前の日は直せません。`); return; }
+    const isTwo = daysTwoPerson.has(key);
+    const msg = isTwo
+      ? `${daysMonth}/${day}（${DOW[dow]}）の刻の「2人営業」の印を外しますか？`
+      : `${daysMonth}/${day}（${DOW[dow]}）を刻の「2人営業」にしますか？`;
+    if (!confirm(msg)) return;
+    const expectedOn = !isTwo;
+    daysMutating = true;
+    daysReady = false;
+    setDaysStatus('loading', expectedOn ? '2人営業の印を付けています…' : '2人営業の印を外しています…');
+    renderDaysCal();
+    try {
+      const data = await gasGet({ action:'setTwoPerson', lineId, storeId:daysStore.id, year:daysYear, month:daysMonth, day, on:expectedOn ? '1' : '0' });
+      if (!data.ok) throw new Error(data.error || '2人営業を変更できませんでした');
+      if (Boolean(data.requestedOn) !== expectedOn) throw new Error('サーバーの処理結果が要求内容と一致しません');
+      const loaded = await loadDaysData();
+      if (!loaded || daysTwoPerson.has(key) !== expectedOn) throw new Error('変更後の状態を確認できませんでした');
+      alert(expectedOn ? '「2人営業」の印を付けました。' : '「2人営業」の印を外しました。');
+    } catch(e) {
+      daysReady = false;
+      setDaysStatus('error', '変更結果を確認できません。再読み込みしてください。');
+      renderDaysCal();
+      alert('変更エラー: '+e.message);
+    } finally {
+      daysMutating = false;
+      renderDaysCal();
+    }
+    return;
+  }
 
   // ── ミーティングモード ──
   if (daysMode === 'meeting') {
