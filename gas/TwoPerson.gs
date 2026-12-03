@@ -5,10 +5,10 @@
  *   列：店舗ID | 日付(YYYY-MM-DD) | 状態(ON/OFF) | 付けた人 | 付けた日時 | 外した人 | 外した日時
  *   1店舗・1日に1行。外しても行は消さず「OFF」にして、外した人・日時を残す。
  *
- * 既存コードに足すところ（docs/two-person-deploy.md の手順2）：
- *   1) doGet の振り分けに  case 'setTwoPerson': return <JSONを返す既存の関数>(setTwoPerson(p));
- *   2) getDayStatus の返り値に  twoPerson: twoPersonListForMonth_(storeId, year, month)
- *   3) twoPersonRequireAdmin_ の中身を、setMeeting と同じ管理者の確かめに置き換える
+ * 既存のコード（コード.gs）に足すところは2か所だけ（gas/two-person-code.gs.diff）：
+ *   1) doGet の setMeeting の後に  if (p.action === 'setTwoPerson') return res(setTwoPerson(p));
+ *   2) getDayStatus（店ごと）の返り値に  twoPerson: twoPersonListForMonth_(storeId, year, month)
+ * 既存の SHEET_ID・getStaffByLineId を使う。休業日シート・カレンダーには触らない。
  */
 
 var TWO_PERSON_SHEET = '2人営業';
@@ -18,19 +18,20 @@ var TWO_PERSON_TZ = 'Asia/Tokyo';
 var TWO_PERSON_HEADER = ['店舗ID', '日付', '状態', '付けた人', '付けた日時', '外した人', '外した日時'];
 
 /**
- * 管理者の確かめ。setMeeting と同じ確かめに必ず置き換えること。
- * 管理者なら { ok:true, staffId:'...' }、違えば { ok:false, error:'...' } を返す。
- * 置き換え前は安全のため、だれも使えない。
+ * 管理者の確かめ。setMeeting と同じ（スタッフマスターで在籍・権限「管理者」）。
+ * 管理者なら { ok:true, staffId }、違えば { ok:false, error:'権限なし' }。
  */
 function twoPersonRequireAdmin_(lineId) {
-  return { ok: false, error: '2人営業の管理者確認が未設定です' };
+  var admin = getStaffByLineId(lineId);
+  if (!admin || admin.role !== '管理者') return { ok: false, error: '権限なし' };
+  return { ok: true, staffId: admin.id };
 }
 
 function twoPersonPad2_(n) { return ('0' + n).slice(-2); }
 function twoPersonIso_(y, m, d) { return y + '-' + twoPersonPad2_(m) + '-' + twoPersonPad2_(d); }
 
 function twoPersonSheet_() {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var ss = SpreadsheetApp.openById(SHEET_ID);
   var sh = ss.getSheetByName(TWO_PERSON_SHEET);
   if (!sh) {
     sh = ss.insertSheet(TWO_PERSON_SHEET);
@@ -89,11 +90,13 @@ function setTwoPerson(p, now) {
   var iso = twoPersonIso_(y, m, d);
   if (!twoPersonEditable_(iso, now)) return { ok: false, error: TWO_PERSON_BACK_DAYS + '日より前の日は直せません' };
   var on = String(p.on) === '1';
-  var who = String(admin.staffId || admin.name || p.lineId || '');
+  var who = String(admin.staffId || '');
   var at = Utilities.formatDate(now || new Date(), TWO_PERSON_TZ, 'yyyy-MM-dd HH:mm:ss');
 
   var lock = LockService.getScriptLock();
-  lock.waitLock(30000);
+  var locked = false;
+  try { locked = lock.tryLock(30 * 1000); } catch (le) { locked = false; }
+  if (!locked) return { ok: false, error: '他の処理が実行中です。数秒おいてもう一度お試しください。' };
   try {
     var sh = twoPersonSheet_();
     var rows = twoPersonRows_();
@@ -113,6 +116,7 @@ function setTwoPerson(p, now) {
     }
     return { ok: true, requestedOn: on, date: iso, changed: true };
   } finally {
-    lock.releaseLock();
+    try { SpreadsheetApp.flush(); } catch (fe) {}
+    try { lock.releaseLock(); } catch (re) {}
   }
 }

@@ -156,32 +156,36 @@ function daysUi(storeId) {
     let made = false;
     const ctx = {
       rows,
-      SpreadsheetApp: { getActiveSpreadsheet: () => ({ getSheetByName: () => made ? sheet : null, insertSheet: () => { made = true; return sheet; } }) },
+      SHEET_ID: 'TEST-SHEET',
+      getStaffByLineId: (id) => id === 'Uadmin' ? { id: 'TEST-ADMIN-01', role: '管理者' } : (id === 'Ustaff' ? { id: 'TEST-STAFF-01', role: 'アルバイト' } : null),
+      SpreadsheetApp: { flush() {}, openById: () => ({ getSheetByName: () => made ? sheet : null, insertSheet: () => { made = true; return sheet; } }) },
       Utilities: { formatDate: (d, tz, f) => {
         const p = n => String(n).padStart(2, '0');
         const s = d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
         return f === 'yyyy-MM-dd' ? s : s + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
       } },
-      LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) }
+      LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) }
     };
     vm.createContext(ctx);
     vm.runInContext(gas, ctx);
-    if (adminOk) ctx.twoPersonRequireAdmin_ = () => ({ ok: true, staffId: 'TEST-ADMIN-01' });
     return ctx;
   }
   const NOW = new Date(2026, 11, 3, 10, 0, 0);
-  const req = (o) => Object.assign({ lineId: 'Utest', storeId: 'S003', year: 2026, month: 12, day: 5, on: '1' }, o);
+  const req = (o) => Object.assign({ lineId: 'Uadmin', storeId: 'S003', year: 2026, month: 12, day: 5, on: '1' }, o);
 
-  await test('GAS：管理者の確かめを置き換えるまでは、だれも使えない', () => {
-    const g = gasCtx(false);
-    const r = g.setTwoPerson(req({}), NOW);
-    assert.strictEqual(r.ok, false);
+  await test('GAS：管理者でないと使えない（setMeeting と同じ確かめ）', () => {
+    const g = gasCtx();
+    assert.strictEqual(g.setTwoPerson(req({ lineId: 'Ustaff' }), NOW).error, '権限なし');
+    assert.strictEqual(g.setTwoPerson(req({ lineId: 'Unknown' }), NOW).error, '権限なし');
+    assert.strictEqual(g.setTwoPerson(req({ lineId: '' }), NOW).ok, false);
+    assert.strictEqual(g.rows.length, 0);
   });
 
-  await test('GAS：管理者でないと使えない（setMeeting と同じ確かめに委ねる）', () => {
-    const g = gasCtx(false);
-    g.twoPersonRequireAdmin_ = () => ({ ok: false, error: '管理者のみ' });
-    assert.strictEqual(g.setTwoPerson(req({}), NOW).error, '管理者のみ');
+  await test('GAS：他の処理が実行中なら、何も変えずに断る', () => {
+    const g = gasCtx();
+    g.LockService.getScriptLock = () => ({ tryLock: () => false, releaseLock() {} });
+    assert.strictEqual(g.setTwoPerson(req({}), NOW).ok, false);
+    assert.strictEqual(g.rows.length, 0);
   });
 
   await test('GAS：刻以外の店では付けられない', () => {

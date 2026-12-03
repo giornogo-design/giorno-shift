@@ -5,29 +5,37 @@
 
 ## 0. 反映の前に（GAS の写し）
 
-GAS のコードは GitHub にないため、直す前の写しを残す。
-
-1. スプレッドシート「ジョルノ　シフト管理」→ 拡張機能 → Apps Script を開く
-2. すべてのファイル（コード.gs など）の全文を、このセッションに貼る
-3. セッションが `gas/snapshot-YYYYMMDD/` に入れてコミットする（これが戻し先になる）
-4. あわせて「デプロイを管理」で、今のウェブアプリの**バージョン番号**を控える
+- 2026-12-03 に代表から貼っていただいたコード.gs（4,827行）を、写しとして取ってある（sha256 `91fcb7fb…1dfaf50`）。
+  置き場所は代表の決定待ち（このリポジトリは公開のため。PR #1 参照）
+- 反映の直前に、Apps Script の「デプロイを管理」で、今のウェブアプリの**バージョン番号**を控える（戻し先）
+- 写しを取った後にコード.gs を直していたら、`gas/two-person-code.gs.diff` の場所がずれていないか確かめる
 
 ## 1. GAS：新しいファイルを足す
 
 1. Apps Script で「＋」→ スクリプト → 名前 `TwoPerson`
 2. このリポジトリの `gas/TwoPerson.gs` の全文を貼って保存
+   （管理者の確かめは setMeeting と同じ：`getStaffByLineId` で在籍・権限「管理者」）
 
-## 2. GAS：既存のコードに3か所足す
+## 2. GAS：コード.gs に2か所足す（`gas/two-person-code.gs.diff`）
 
-写し（手順0）を見て、セッションが正確な場所と文を出す。中身は次の3つだけ。
+**(1) getDayStatus の最後の return**（「WEB: 営業日/休業日の切替」のすぐ上）を、次に置き換える。
 
-| 場所 | 足すこと |
-|---|---|
-| doGet の action の振り分け | `setTwoPerson` を足し、`setTwoPerson(p)` の結果を、他の action と同じ JSON の返し方で返す |
-| getDayStatus の返り値 | `twoPerson: twoPersonListForMonth_(storeId, year, month)` を足す |
-| `TwoPerson.gs` の `twoPersonRequireAdmin_` | setMeeting と**同じ管理者の確かめ**に置き換える（置き換えるまでは、だれも使えない作り） |
+```js
+    // 刻の2人営業（給与の計算用の印・TwoPerson.gs）。刻以外は空の配列。
+    return res({ ok: true, storeId, year, month, fixedOff: store.fixedOff, holidays, specialOpens, meetings,
+                 twoPerson: twoPersonListForMonth_(storeId, year, month) });
+```
 
-休業・営業・ミーティングの処理（setDayType・setMeeting）には手を入れない。
+**(2) setMeeting の `return res(result);` と `}` の後**（「LIFF: シフト登録」のすぐ上）に、次を足す。
+
+```js
+  // WEB: 刻の2人営業の印を付ける/外す（管理者・TwoPerson.gs。休業/営業/ミーティングとは独立）
+  if (p.action === 'setTwoPerson') {
+    return res(setTwoPerson(p));
+  }
+```
+
+休業・営業・ミーティング（setDayType・setMeeting・休業日シート・カレンダー）には手を入れない。
 
 ## 3. GAS：デプロイ
 
@@ -38,7 +46,7 @@ GAS のコードは GitHub にないため、直す前の写しを残す。
 ## 4. GAS の確かめ（画面を出す前）
 
 1. 今の画面（まだ古い）で、営業日設定の休業・営業・ミーティングが今までどおり開ける
-2. Apps Script で `twoPersonListForMonth_('S003', 2026, 12)` を返す小さな関数を実行し、`[]` が返る
+2. Apps Script で `function tpCheck(){ Logger.log(twoPersonListForMonth_('S003', 2026, 12)); }` を実行し、`[]` が出る（確かめた後、この関数は消す）
 3. シート「2人営業」は、最初に印を付けたときに自動でできる
 
 ## 5. 画面：GitHub Pages へ出す

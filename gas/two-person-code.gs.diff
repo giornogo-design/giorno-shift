@@ -1,0 +1,25 @@
+--- コード.gs（今）
++++ コード.gs（2人営業を足した後）
+@@ -300,7 +300,9 @@
+         else holidays.push(`${month}/${d.getDate()}`);
+       });
+     }
+-    return res({ ok: true, storeId, year, month, fixedOff: store.fixedOff, holidays, specialOpens, meetings });
++    // 刻の2人営業（給与の計算用の印・TwoPerson.gs）。刻以外は空の配列。
++    return res({ ok: true, storeId, year, month, fixedOff: store.fixedOff, holidays, specialOpens, meetings,
++                 twoPerson: twoPersonListForMonth_(storeId, year, month) });
+   }
+ 
+   // WEB: 営業日/休業日の切替（管理者・カレンダー設定用）
+@@ -357,6 +359,11 @@
+     return res(result);
+   }
+ 
++  // WEB: 刻の2人営業の印を付ける/外す（管理者・TwoPerson.gs。休業/営業/ミーティングとは独立）
++  if (p.action === 'setTwoPerson') {
++    return res(setTwoPerson(p));
++  }
++
+   // LIFF: シフト登録
+   if (p.action === 'saveShift') {
+     const staff = getStaffByLineId(p.lineId);
