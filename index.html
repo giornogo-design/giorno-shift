@@ -2318,7 +2318,7 @@ function twoPersonKeysToIso(year, keys) {
 function formatTwoPersonLine(y, m, isoDates) {
   const per = payrollPeriod(y, m);
   const list = Array.from(new Set(isoDates || [])).filter(function(d){ return /^\d{4}-\d{2}-\d{2}$/.test(d) && d >= per.from && d <= per.to; }).sort();
-  return '刻2人営業 ' + y + '/' + m + '：' + (list.length ? list.join(',') : 'なし');
+  return '刻2人営業 ' + y + '/' + tpPad2(m) + '：' + (list.length ? list.join(',') : 'なし');
 }
 // TWO_PERSON_END
 
@@ -2342,7 +2342,7 @@ function initTwoPersonExport() {
     while (m > 12) { m -= 12; y++; }
     const o = document.createElement('option'); o.value = y + '-' + m;
     const per = payrollPeriod(y, m);
-    o.textContent = y + '/' + m + '（' + per.from.slice(5).replace('-', '/') + '〜' + per.to.slice(5).replace('-', '/') + '）';
+    o.textContent = y + '/' + tpPad2(m) + '（' + per.from.slice(5).replace('-', '/') + '〜' + per.to.slice(5).replace('-', '/') + '）';
     if (i === 0) o.selected = true;
     sel.appendChild(o);
   }

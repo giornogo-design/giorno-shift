@@ -121,7 +121,13 @@ function daysUi(storeId) {
     assert.strictEqual(ui.formatTwoPersonLine(2026, 12, ['2026-11-25', '2026-12-05', '2026-12-19']), '刻2人営業 2026/12：2026-11-25,2026-12-05,2026-12-19');
     assert.strictEqual(ui.formatTwoPersonLine(2026, 12, ['2026-11-20', '2026-12-21']), '刻2人営業 2026/12：なし');
     assert.strictEqual(ui.formatTwoPersonLine(2026, 12, []), '刻2人営業 2026/12：なし');
-    assert.strictEqual(ui.formatTwoPersonLine(2027, 1, ['2026-12-21', '2027-01-20', '2027-01-21']), '刻2人営業 2027/1：2026-12-21,2027-01-20');
+    assert.strictEqual(ui.formatTwoPersonLine(2027, 1, ['2026-12-21', '2027-01-20', '2027-01-21']), '刻2人営業 2027/01：2026-12-21,2027-01-20');
+  });
+
+  await test('「給与に渡す」の月は0付きの2けた（yyyy/MM）', () => {
+    assert.strictEqual(ui.formatTwoPersonLine(2027, 1, ['2026-12-21', '2027-01-05']), '刻2人営業 2027/01：2026-12-21,2027-01-05');
+    assert.strictEqual(ui.formatTwoPersonLine(2027, 9, []), '刻2人営業 2027/09：なし');
+    for (let m = 1; m <= 12; m++) assert.match(ui.formatTwoPersonLine(2027, m, []), /^刻2人営業 \d{4}\/\d{2}：/);
   });
 
   await test('「給与に渡す」は前の月とその月の2か月分を読む', () => {
